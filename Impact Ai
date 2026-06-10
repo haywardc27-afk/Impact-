@@ -1,0 +1,658 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>IMPACT — AI Golf Telemetry</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700;800&family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js" crossorigin="anonymous"></script>
+  <style>
+    :root {
+      --bg-cream: #fdfbf7;
+      --navy-primary: #0a1d37;
+      --navy-card: #12294a;
+      --navy-light: #1c3b66;
+      --gold: #c5a059;
+      --gold-dim: #9e7e43;
+      --text-dark: #0a1d37;
+      --text-light: #fdfbf7;
+      --radius: 2px;
+      --green-accent: #81c784;
+      --red-accent: #e57373;
+      --transition-smooth: all 0.25s cubic-bezier(0.25, 0.8, 0.25, 1);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Inter', sans-serif; background: var(--bg-cream); color: var(--text-dark); min-height: 100vh; -webkit-font-smoothing: antialiased; }
+    header { background: var(--navy-primary); border-bottom: 3px solid var(--gold); padding: 40px 24px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; }
+    .logo-container { width: 70px; height: 70px; display: flex; align-items: center; justify-content: center; margin-bottom: 4px; }
+    .logo-svg { width: 100%; height: 100%; }
+    .brand-title { font-family: 'Cinzel', serif; font-size: clamp(32px, 7vw, 46px); font-weight: 800; letter-spacing: 10px; color: var(--text-light); text-transform: uppercase; line-height: 1; margin-left: 10px; }
+    .brand-sub { color: var(--gold); font-size: 12px; letter-spacing: 1.5px; text-transform: uppercase; font-weight: 500; max-width: 600px; text-align: center; line-height: 1.5; }
+    .container { max-width: 1400px; margin: 0 auto; padding: 30px 24px 60px; display: flex; flex-direction: column; gap: 24px; }
+    .layout-grid { display: grid; gap: 24px; grid-template-columns: 1fr; }
+    @media(min-width: 1000px) { .layout-grid { grid-template-columns: 1.1fr 0.9fr; } }
+    .card { background: var(--navy-primary); border: 1px solid rgba(37,68,110,0.4); border-radius: var(--radius); padding: 30px; color: var(--text-light); box-shadow: 0 4px 20px rgba(10,29,55,0.08); }
+    .card-header-luxury { font-family: 'Cinzel', serif; font-size: 13px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; color: var(--gold); margin-bottom: 20px; border-bottom: 1px solid rgba(37,68,110,0.6); padding-bottom: 8px; }
+    .upload-box { border: 1px dashed var(--gold-dim); background: var(--navy-card); padding: 40px 20px; text-align: center; cursor: pointer; position: relative; transition: var(--transition-smooth); }
+    .upload-box input[type="file"] { position: absolute; top: 0; left: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+    .upload-icon-gold { font-family: 'Cinzel', serif; font-size: 16px; color: var(--gold); margin-bottom: 8px; font-weight: 700; letter-spacing: 1px; }
+    .hud-viewport-container { position: relative; width: 100%; margin-top: 20px; display: none; background: #040d1a; border: 1px solid rgba(37,68,110,0.5); }
+    video { width: 100%; height: auto; display: block; }
+    canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 5; }
+    .action-bar { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-top: 20px; flex-wrap: wrap; }
+    .btn-luxury { background: transparent; color: var(--gold); border: 1px solid var(--gold); padding: 14px 28px; font-family: 'Cinzel', serif; font-size: 11px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; cursor: pointer; transition: var(--transition-smooth); }
+    .btn-luxury:hover:not(:disabled) { background: var(--gold); color: var(--navy-primary); }
+    .btn-luxury:disabled { opacity: 0.3; cursor: not-allowed; }
+    .ticker-status { font-size: 11px; font-weight: 600; letter-spacing: 1px; color: var(--gold); text-transform: uppercase; }
+    /* FIX 8: max-height + overflow keeps log from growing unbounded */
+    .live-stream-container { font-family: monospace; font-size: 11px; color: #a3b8cc; background: #061324; padding: 15px; border: 1px solid rgba(37,68,110,0.6); max-height: 150px; overflow-y: auto; }
+    .placeholder { text-align: center; color: #52729c; font-size: 12px; padding: 40px 0; }
+    .critique-stack { display: flex; flex-direction: column; gap: 24px; }
+    .section-block { background: var(--navy-card); border: 1px solid rgba(37,68,110,0.5); padding: 22px; margin-bottom: 10px; }
+    .section-block-title { font-family: 'Cinzel', serif; font-size: 13px; font-weight: 700; color: var(--gold); letter-spacing: 1.5px; border-bottom: 1px solid rgba(197,160,89,0.3); padding-bottom: 8px; margin-bottom: 16px; text-transform: uppercase; }
+    .diagnostic-node { margin-bottom: 18px; padding-left: 16px; position: relative; }
+    .diagnostic-node::before { content: ''; position: absolute; left: 0; top: 4px; width: 3px; height: 14px; }
+    .diagnostic-node.pos::before { background: var(--green-accent); }
+    .diagnostic-node.neg::before { background: var(--red-accent); }
+    .diagnostic-node h4 { font-size: 13px; font-weight: 600; letter-spacing: 0.3px; margin-bottom: 6px; }
+    .diagnostic-node.pos h4 { color: var(--green-accent); }
+    .diagnostic-node.neg h4 { color: var(--red-accent); }
+    .diagnostic-txt { font-size: 13px; line-height: 1.6; color: #cbdcf2; margin-bottom: 6px; }
+    .diagnostic-reasoning { display: block; margin-top: 4px; font-size: 12px; color: #9bbcd9; font-weight: 500; line-height: 1.5; }
+    .drill-ref-tag { display: inline-block; margin-top: 8px; font-family: 'Cinzel', serif; font-size: 10px; font-weight: 700; color: var(--gold); border: 1px solid var(--gold-dim); padding: 2px 8px; letter-spacing: 1px; text-transform: uppercase; }
+    .prescription-vault { background: rgba(4,13,26,0.6); border: 1px dashed var(--gold-dim); padding: 20px; margin-top: 15px; }
+    .vault-item { padding: 12px 0; border-bottom: 1px dashed rgba(197,160,89,0.2); }
+    .vault-item:last-child { border-bottom: none; }
+    .vault-title { font-family: 'Cinzel', serif; font-size: 11px; font-weight: 700; color: var(--gold); letter-spacing: 1px; text-transform: uppercase; margin-bottom: 4px; }
+    .vault-desc { font-size: 13px; line-height: 1.5; color: #cbdcf2; }
+    .vault-desc em { color: var(--gold); font-style: normal; font-weight: 500; }
+    /* CDN error banner */
+    .error-banner { display: none; background: rgba(229,115,115,0.15); border: 1px solid #e57373; color: #e57373; font-size: 12px; padding: 10px 14px; margin-top: 12px; letter-spacing: 0.5px; }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="logo-container">
+    <svg class="logo-svg" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+      <path d="M 68 15 L 48 60 C 47 62.5 45.5 64.5 42.5 65.5" stroke="#fdfbf7" stroke-width="5" stroke-linecap="round" fill="none"/>
+      <path d="M 43 65 C 36 65 18 67 16 74 C 14 81 20 85 30 85 C 41 85 46.5 80 50 72 Z" fill="#fdfbf7"/>
+      <path d="M 23 72 L 41 69 M 22 76 L 43 72.5 M 22.5 80 L 44 76.5" stroke="#0a1d37" stroke-width="2.5" stroke-linecap="round"/>
+    </svg>
+  </div>
+  <div class="brand-title">IMPACT</div>
+  <p class="brand-sub">Real-Time AI Golf Swing Analysis &amp; Mechanical Diagnostics</p>
+</header>
+
+<main class="container">
+  <div class="layout-grid">
+    <section class="card">
+      <h2 class="card-header-luxury">Live Video Tracking Viewport</h2>
+      <div class="upload-box">
+        <input type="file" id="videoFileInput" accept="video/*">
+        <div class="upload-content">
+          <div class="upload-icon-gold">CHOOSE SWING VIDEO</div>
+          <div style="font-size:12px;color:#b2c4d9;">Select swing asset to view full body angles and live coaching advice</div>
+        </div>
+      </div>
+      <!-- FIX 6: fallback canvas size; FIX 7: added controls attribute -->
+      <div class="hud-viewport-container" id="hudViewport">
+        <video id="mainVideo" controls preload="auto" playsinline crossorigin="anonymous"></video>
+        <canvas id="processingCanvas" width="640" height="480"></canvas>
+      </div>
+      <!-- FIX 10: CDN error banner shown if MediaPipe fails to load -->
+      <div class="error-banner" id="errorBanner">
+        Tracking scripts failed to load. Check your internet connection and reload the page.
+      </div>
+      <div class="action-bar">
+        <button class="btn-luxury" id="executionBtn" disabled onclick="startLiveSwingAnalysis()">Analyze My Swing</button>
+        <div class="ticker-status" id="diagnosticTicker">Awaiting Video Upload...</div>
+      </div>
+    </section>
+
+    <aside class="card" style="display:flex;flex-direction:column;justify-content:flex-start;gap:24px;">
+      <div>
+        <h2 class="card-header-luxury">Your Personalized Golf Coach</h2>
+        <div class="critique-stack" id="critiqueDashboard">
+          <div class="placeholder">Upload and analyze your swing video to map tracking vectors against real posture variables, fault modes, and custom drills.</div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <div class="layout-grid" style="grid-template-columns:1fr;">
+    <section class="card">
+      <h2 class="card-header-luxury">High-Resolution Multi-Joint Angle Stream</h2>
+      <div class="live-stream-container" id="liveStreamLog">
+        <div>[System] Diagnostics offline. Awaiting tracking activation...</div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<script>
+const mainVideo       = document.getElementById('mainVideo');
+const hudViewport     = document.getElementById('hudViewport');
+const videoFileInput  = document.getElementById('videoFileInput');
+const executionBtn    = document.getElementById('executionBtn');
+const diagnosticTicker= document.getElementById('diagnosticTicker');
+const liveStreamLog   = document.getElementById('liveStreamLog');
+const critiqueDashboard=document.getElementById('critiqueDashboard');
+const canvas          = document.getElementById('processingCanvas');
+const ctx             = canvas.getContext('2d');
+const errorBanner     = document.getElementById('errorBanner');
+
+let poseDetector       = null;
+let capturedFramesLog  = [];
+let isTrackingActive   = false;
+let mediaPipeReady     = false; // FIX 10: track whether MP loaded successfully
+
+let setupShoulderWidth    = null;
+let setupHipWidth         = null;
+let perspectiveScaleFactor= 1.0;
+let detectedSwingProfile  = "Linear/Modern";
+
+// FIX 1: throttle — only send a frame to MediaPipe every ~66ms (~15fps)
+let lastPoseTime = 0;
+const POSE_INTERVAL_MS = 66;
+
+// FIX 8: rolling log buffer capped at 50 entries
+const LOG_CAP = 50;
+let logBuffer = [];
+function appendLog(text) {
+  logBuffer.push(text);
+  if (logBuffer.length > LOG_CAP) logBuffer.shift();
+  liveStreamLog.innerHTML = logBuffer.map(t => `<div>${t}</div>`).join('');
+  liveStreamLog.scrollTop = liveStreamLog.scrollHeight;
+}
+
+// ── MediaPipe init ──────────────────────────────────────────────────────────
+function initMediaPipe() {
+  diagnosticTicker.innerText = "Loading tracking technology...";
+  // FIX 10: guard against CDN failure
+  if (typeof Pose === 'undefined') {
+    diagnosticTicker.innerText = "Error: Tracking scripts failed to load.";
+    errorBanner.style.display = 'block';
+    return;
+  }
+  try {
+    poseDetector = new Pose({
+      locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`
+    });
+    poseDetector.setOptions({
+      modelComplexity: 1,
+      smoothLandmarks: true,
+      minDetectionConfidence: 0.55,
+      minTrackingConfidence: 0.55
+    });
+    poseDetector.onResults(handleLiveTrackingResults);
+    poseDetector.initialize().then(() => {
+      mediaPipeReady = true;
+      diagnosticTicker.innerText = "AI System Ready";
+    }).catch(err => {
+      console.error(err);
+      diagnosticTicker.innerText = "Initialization Failed.";
+      errorBanner.style.display = 'block';
+    });
+  } catch (err) {
+    console.error(err);
+    diagnosticTicker.innerText = "Initialization Failed.";
+    errorBanner.style.display = 'block';
+  }
+}
+
+// ── File upload ─────────────────────────────────────────────────────────────
+videoFileInput.addEventListener('change', function(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+
+  isTrackingActive   = false;
+  capturedFramesLog  = [];
+  setupShoulderWidth = null;
+  setupHipWidth      = null;
+  perspectiveScaleFactor = 1.0;
+  logBuffer          = [];
+
+  critiqueDashboard.innerHTML = '<div class="placeholder">Upload and analyze your swing video to map tracking vectors against real posture variables, fault modes, and custom drills.</div>';
+  liveStreamLog.innerHTML = '<div>[System] Diagnostics purged. Ready for clean tracking analysis pass...</div>';
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  mainVideo.src = URL.createObjectURL(file);
+  hudViewport.style.display = 'block';
+
+  // FIX 10: only enable button if MediaPipe loaded successfully
+  executionBtn.disabled = !mediaPipeReady;
+  diagnosticTicker.innerText = mediaPipeReady ? "New source assets verified. Ready." : "Tracking system unavailable — reload page.";
+
+  mainVideo.addEventListener('loadedmetadata', () => {
+    // FIX 6: set canvas size with sensible fallbacks
+    canvas.width  = mainVideo.videoWidth  || 640;
+    canvas.height = mainVideo.videoHeight || 480;
+  }, { once: true });
+});
+
+// ── Analysis start ──────────────────────────────────────────────────────────
+function startLiveSwingAnalysis() {
+  // FIX 10: double-guard — do not proceed if poseDetector is null
+  if (!poseDetector || !mediaPipeReady) {
+    diagnosticTicker.innerText = "Tracking system not ready.";
+    return;
+  }
+
+  logBuffer = [];
+  liveStreamLog.innerHTML = '';
+  capturedFramesLog = [];
+
+  executionBtn.disabled = true;
+  diagnosticTicker.innerText = "Processing video metrics...";
+  mainVideo.currentTime = 0;
+  mainVideo.play();
+  isTrackingActive = true;
+
+  // FIX 2: use the 'ended' event rather than checking inside rAF,
+  // then wait 300ms for the last async pose results to arrive before finalising.
+  mainVideo.addEventListener('ended', () => {
+    setTimeout(() => {
+      isTrackingActive = false;
+      finalizeSwingCalculations();
+    }, 300);
+  }, { once: true });
+
+  // FIX 1: throttled rAF loop — sends a frame to MediaPipe at most once per POSE_INTERVAL_MS
+  function runVideoFrameLoop() {
+    if (!isTrackingActive) return;
+    if (!mainVideo.paused && !mainVideo.ended && mainVideo.readyState >= 2) {
+      const now = performance.now();
+      if (now - lastPoseTime >= POSE_INTERVAL_MS) {
+        lastPoseTime = now;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        poseDetector.send({ image: mainVideo }).catch(err => console.log("Frame slip:", err));
+      }
+    }
+    requestAnimationFrame(runVideoFrameLoop);
+  }
+  runVideoFrameLoop();
+}
+
+// ── Angle helper ────────────────────────────────────────────────────────────
+function findJointAngle(ptCenter, ptA, ptB) {
+  const vA = { x: ptA.x - ptCenter.x, y: ptA.y - ptCenter.y };
+  const vB = { x: ptB.x - ptCenter.x, y: ptB.y - ptCenter.y };
+  const dot  = vA.x*vB.x + vA.y*vB.y;
+  const magA = Math.hypot(vA.x, vA.y);
+  const magB = Math.hypot(vB.x, vB.y);
+  if (magA === 0 || magB === 0) return 0;
+  return Math.acos(Math.max(-1, Math.min(1, dot/(magA*magB)))) * (180/Math.PI);
+}
+
+// ── Pose results handler ────────────────────────────────────────────────────
+function handleLiveTrackingResults(results) {
+  if (!results.poseLandmarks || !isTrackingActive) return;
+  const landmarks = results.poseLandmarks;
+
+  const j = {
+    lShoulder: landmarks[11], rShoulder: landmarks[12],
+    lElbow:    landmarks[13], rElbow:    landmarks[14],
+    lWrist:    landmarks[15], rWrist:    landmarks[16],
+    lHip:      landmarks[23], rHip:      landmarks[24],
+    lKnee:     landmarks[25], rKnee:     landmarks[26],
+    lAnkle:    landmarks[27], rAnkle:    landmarks[28],
+    nose:      landmarks[0]
+  };
+
+  if (!j.lShoulder||!j.rShoulder||!j.lHip||!j.rHip||!j.lWrist||!j.lElbow||!j.lKnee||!j.rKnee) return;
+
+  // Detect camera perspective once on first frame
+  if (setupShoulderWidth === null) {
+    setupShoulderWidth = Math.hypot(j.lShoulder.x-j.rShoulder.x, j.lShoulder.y-j.rShoulder.y);
+    setupHipWidth      = Math.hypot(j.lHip.x-j.rHip.x,           j.lHip.y-j.rHip.y);
+    const ratio        = setupShoulderWidth / setupHipWidth;
+    perspectiveScaleFactor = (ratio < 1.1 || ratio > 1.5) ? 1.18/ratio : 1.0;
+    detectedSwingProfile   = ((j.lWrist.y+j.rWrist.y)/2) > j.lHip.y ? "Rotational/Flat" : "Linear/Modern";
+  }
+
+  // FIX 3: apply perspectiveScaleFactor symmetrically to BOTH arms,
+  // so bilateral comparisons (armTriangleDelta → grip diagnosis) are not skewed.
+  const leftElbowAngle    = findJointAngle(j.lElbow,    j.lShoulder, j.lWrist) * perspectiveScaleFactor;
+  const rightElbowAngle   = findJointAngle(j.rElbow,    j.rShoulder, j.rWrist) * perspectiveScaleFactor;
+  const leftShoulderAngle = findJointAngle(j.lShoulder, j.rShoulder, j.lElbow) * perspectiveScaleFactor;
+  const rightShoulderAngle= findJointAngle(j.rShoulder, j.lShoulder, j.rElbow) * perspectiveScaleFactor;
+  const leftHipAngle      = findJointAngle(j.lHip,  j.lShoulder, j.lKnee);
+  const rightHipAngle     = findJointAngle(j.rHip,  j.rShoulder, j.rKnee);
+  const leftKneeAngle     = findJointAngle(j.lKnee, j.lHip,      j.lAnkle);
+  const rightKneeAngle    = findJointAngle(j.rKnee, j.rHip,      j.rAnkle);
+
+  const armTriangleDelta = Math.abs(leftShoulderAngle - rightShoulderAngle);
+  const midHipX  = (j.lHip.x+j.rHip.x)/2;
+  const wristY   = (j.lWrist.y+j.rWrist.y)/2;
+  const noseY    = j.nose ? j.nose.y : 0;
+
+  drawHighFidelitySkeleton(j, leftShoulderAngle, rightShoulderAngle, leftElbowAngle, rightElbowAngle, leftHipAngle, rightHipAngle, leftKneeAngle, rightKneeAngle);
+
+  capturedFramesLog.push({
+    timestamp: mainVideo.currentTime,
+    leftElbowAngle, rightElbowAngle,
+    leftShoulderAngle, rightShoulderAngle,
+    leftHipAngle, rightHipAngle,
+    leftKneeAngle, rightKneeAngle,
+    armTriangleDelta, midHipX, wristY, noseY
+  });
+
+  // FIX 8: use rolling buffer instead of unbounded DOM appends
+  appendLog(`[Frame] Hip-Sway X: ${midHipX.toFixed(3)} | Lead-Elbow: ${leftElbowAngle.toFixed(1)}° | Head-Y: ${noseY.toFixed(3)}`);
+}
+
+// ── Skeleton drawing ────────────────────────────────────────────────────────
+function drawHighFidelitySkeleton(j, ls, rs, le, re, lh, rh, lk, rk) {
+  // FIX 6: canvas.width is now always >=640 so lineWidth is never 0
+  ctx.lineWidth  = Math.max(3, canvas.width * 0.005);
+  ctx.strokeStyle= '#c5a059';
+  const bones = [
+    [j.lShoulder,j.rShoulder],[j.lShoulder,j.lElbow],[j.lElbow,j.lWrist],
+    [j.rShoulder,j.rElbow],[j.rShoulder,j.rHip],[j.lShoulder,j.lHip],
+    [j.lHip,j.rHip],[j.lHip,j.lKnee],[j.lKnee,j.lAnkle],[j.rHip,j.rKnee],[j.rKnee,j.rAnkle]
+  ];
+  bones.forEach(([s,e]) => {
+    if(s&&e){
+      ctx.beginPath();
+      ctx.moveTo(s.x*canvas.width, s.y*canvas.height);
+      ctx.lineTo(e.x*canvas.width, e.y*canvas.height);
+      ctx.stroke();
+    }
+  });
+  ctx.font = "bold 11px monospace";
+  ctx.fillStyle = "#22ffaa";
+  ctx.fillText(Math.round(ls)+"° L-Shoulder", j.lShoulder.x*canvas.width-70, j.lShoulder.y*canvas.height-10);
+  ctx.fillText(Math.round(le)+"° L-Elbow",    j.lElbow.x*canvas.width-65,    j.lElbow.y*canvas.height);
+  ctx.fillText(Math.round(lh)+"° L-Hip",      j.lHip.x*canvas.width-55,      j.lHip.y*canvas.height-5);
+  ctx.fillText(Math.round(lk)+"° L-Knee",     j.lKnee.x*canvas.width-60,     j.lKnee.y*canvas.height+12);
+}
+
+// ── Finalize & render report ────────────────────────────────────────────────
+function finalizeSwingCalculations() {
+  diagnosticTicker.innerText = "Telemetry Sweep Complete";
+  executionBtn.disabled = false;
+
+  if (capturedFramesLog.length < 10) {
+    critiqueDashboard.innerHTML = '<div class="placeholder">Not enough frames captured. Try playing the full video before analyzing.</div>';
+    return;
+  }
+
+  const totalCount    = capturedFramesLog.length;
+  const initialFrame  = capturedFramesLog[0];
+  const takeawayFrame = capturedFramesLog[Math.floor(totalCount*0.15)];
+
+  // FIX 5: default apexFrame to mid-swing, not frame 0
+  let apexFrame = capturedFramesLog[Math.floor(totalCount*0.45)];
+  let earlyDownswingFrame = capturedFramesLog[Math.floor(totalCount*0.65)];
+
+  // FIX 4: default impactFrame to 75% through swing, not frame 0
+  let impactFrame = capturedFramesLog[Math.floor(totalCount*0.75)];
+
+  let minWristY       = 999;
+  let maxWristVelocity= -1;
+  let maxNoseY        = -1;
+
+  for (let i = 1; i < totalCount; i++) {
+    const f    = capturedFramesLog[i];
+    const prev = capturedFramesLog[i-1];
+
+    if (f.wristY < minWristY) {
+      minWristY  = f.wristY;
+      apexFrame  = f;
+    }
+    if (f.noseY > maxNoseY) maxNoseY = f.noseY;
+
+    const velocity = Math.abs(f.wristY - prev.wristY);
+    if (velocity > maxWristVelocity && i > totalCount*0.5 && i < totalCount*0.9) {
+      maxWristVelocity = velocity;
+      impactFrame = f;
+    }
+  }
+
+  const spineAngleValue          = Math.abs(initialFrame.leftHipAngle);
+  const gripSetupProfileValue    = initialFrame.armTriangleDelta;
+  const takeawayWidthValue       = takeawayFrame.leftElbowAngle;
+  const swayMetricValue          = Math.abs(apexFrame.midHipX - initialFrame.midHipX) / (setupShoulderWidth||1);
+  const apexWristHingeValue      = apexFrame.leftElbowAngle;
+  const overTheTopMetricValue    = earlyDownswingFrame.leftShoulderAngle;
+  const castingMetricValue       = earlyDownswingFrame.leftElbowAngle;
+  const earlyExtensionMetricValue= impactFrame.leftHipAngle;
+  const headLiftMetricValue      = Math.abs(impactFrame.noseY - initialFrame.noseY);
+
+  let complimentsHTML = "";
+  let critiquesHTML   = "";
+  let activeDrillKeys = new Set();
+
+  // ── Posture check ──
+  if (spineAngleValue >= 135 && spineAngleValue <= 155) {
+    complimentsHTML += `
+      <div class="diagnostic-node pos">
+        <h4>Validated Setup Stance &amp; Forward Spine Tilt</h4>
+        <p class="diagnostic-txt">Your static torso parameters are optimized. Skeletal tracking logs an athletic spine angle of ${spineAngleValue.toFixed(1)}° at address.</p>
+      </div>`;
+  } else {
+    critiquesHTML += `
+      <div class="diagnostic-node neg">
+        <h4>Bad Posture or Spine Angle Found</h4>
+        <p class="diagnostic-txt"><strong>What exactly is wrong:</strong> Your address frame shows a spine tilt of ${spineAngleValue.toFixed(1)}°, outside the elite window (135°–155°). You are either slouching or standing too upright.</p>
+        <span class="diagnostic-reasoning"><strong>Why it happens:</strong> Excessive knee bend or lower lumbar curve at setup causes inconsistent contact (fat/thin), limits shoulder rotation, and increases lower back strain risk.</span>
+        <span class="drill-ref-tag">Recommended Fix: Posture Rod Drill</span>
+      </div>`;
+    activeDrillKeys.add("postureRod");
+  }
+
+  // ── Grip check ──
+  // FIX 9: all p and span tags properly closed
+  if (gripSetupProfileValue >= 12 && gripSetupProfileValue <= 28) {
+    complimentsHTML += `
+      <div class="diagnostic-node pos">
+        <h4>Neutral Address Grip Geometry</h4>
+        <p class="diagnostic-txt">Lead and trail shoulder triangles are highly symmetrical (${gripSetupProfileValue.toFixed(1)}° delta), indicating clean grip geometry.</p>
+      </div>`;
+  } else if (gripSetupProfileValue > 28) {
+    critiquesHTML += `
+      <div class="diagnostic-node neg">
+        <h4>Strong Grip Profile (Closed Clubface Bias)</h4>
+        <p class="diagnostic-txt"><strong>What exactly is wrong:</strong> Lead arm triangle variance reads high at ${gripSetupProfileValue.toFixed(1)}°. Hands are overly rotated clockwise.</p>
+        <span class="diagnostic-reasoning"><strong>Why it happens:</strong> The trailing arm dominates at setup, closing the face. This causes hooks, pulls, or smother-misses left.</span>
+        <span class="drill-ref-tag">Recommended Fix: Handshake Grip Drill</span>
+      </div>`;
+    activeDrillKeys.add("handshake");
+  } else {
+    critiquesHTML += `
+      <div class="diagnostic-node neg">
+        <h4>Weak Grip Profile (Open Clubface Bias)</h4>
+        <p class="diagnostic-txt"><strong>What exactly is wrong:</strong> Lead hand alignment reads at a depressed angle deviation of ${gripSetupProfileValue.toFixed(1)}°, shifting knuckles toward the target line.</p>
+        <span class="diagnostic-reasoning"><strong>Why it happens:</strong> Grip sitting too much across the palm instead of through the fingers. This forces the clubface open, creating distance loss, cuts, and slice arcs.</span>
+        <span class="drill-ref-tag">Recommended Fix: Quarter Grip Drill</span>
+      </div>`;
+    activeDrillKeys.add("quarterGrip");
+  }
+
+  // ── Takeaway check ──
+  if (takeawayWidthValue >= 168) {
+    complimentsHTML += `
+      <div class="diagnostic-node pos">
+        <h4>Wide One-Piece Takeaway Path</h4>
+        <p class="diagnostic-txt">Lead elbow holds structural integrity at ${takeawayWidthValue.toFixed(1)}° through hip-clearance height.</p>
+      </div>`;
+  } else {
+    critiquesHTML += `
+      <div class="diagnostic-node neg">
+        <h4>Disconnected Lifting / Outside Takeaway</h4>
+        <p class="diagnostic-txt"><strong>What exactly is wrong:</strong> Lead elbow broke structure to ${takeawayWidthValue.toFixed(1)}° during takeaway, lifting the club outside the plane.</p>
+        <span class="diagnostic-reasoning"><strong>Why it happens:</strong> Arms disconnecting from chest rotation to pick up the club manually. Results in over-the-top path, deep divots, and fat/thin patterns.</span>
+        <span class="drill-ref-tag">Recommended Fix: One-Piece Takeaway Drill</span>
+      </div>`;
+    activeDrillKeys.add("onePiece");
+  }
+
+  // ── Sway check ──
+  if (swayMetricValue <= 0.12) {
+    complimentsHTML += `
+      <div class="diagnostic-node pos">
+        <h4>Centered Pivot &amp; Torsion Control</h4>
+        <p class="diagnostic-txt">Lateral hip displacement stayed quiet at ${(swayMetricValue*100).toFixed(1)}% of stance width.</p>
+      </div>`;
+  } else {
+    critiquesHTML += `
+      <div class="diagnostic-node neg">
+        <h4>Excessive Hip Sway &amp; Slide Detected</h4>
+        <p class="diagnostic-txt"><strong>What exactly is wrong:</strong> Tailbone center drifted ${(swayMetricValue*100).toFixed(1)}% outside your balance base at the apex.</p>
+        <span class="diagnostic-reasoning"><strong>Why it happens:</strong> Sliding hips laterally instead of rotating them moves the swing's lowest point behind the ball, causing pushes, blocks, or heavy fat strikes.</span>
+        <span class="drill-ref-tag">Recommended Fix: Wall Turn Drill</span>
+      </div>`;
+    activeDrillKeys.add("wallTurn");
+  }
+
+  // ── Apex check ──
+  if (apexWristHingeValue >= 135) {
+    complimentsHTML += `
+      <div class="diagnostic-node pos">
+        <h4>Controlled Top-Of-Swing Apex Extension</h4>
+        <p class="diagnostic-txt">Lead joint extension well maintained at ${apexWristHingeValue.toFixed(1)}° without over-swinging or wrist collapse.</p>
+      </div>`;
+  } else {
+    critiquesHTML += `
+      <div class="diagnostic-node neg">
+        <h4>Over-Swinging / Wrist Hinge Collapse</h4>
+        <p class="diagnostic-txt"><strong>What exactly is wrong:</strong> Joint tracking registers an over-extended drop to ${apexWristHingeValue.toFixed(1)}° at the apex.</p>
+        <span class="diagnostic-reasoning"><strong>Why it happens:</strong> Relaxing the lead arm or breaking the wrist past parallel to find extra distance. Destroys downswing timing and forces compensation flips before contact.</span>
+        <span class="drill-ref-tag">Recommended Fix: Left Thumb Top-of-Swing Drill</span>
+      </div>`;
+    activeDrillKeys.add("thumbTop");
+  }
+
+  // ── Over-the-top check ──
+  if (overTheTopMetricValue >= 68 && overTheTopMetricValue <= 92) {
+    complimentsHTML += `
+      <div class="diagnostic-node pos">
+        <h4>Shallowed Inside-Out Downswing Track</h4>
+        <p class="diagnostic-txt">Shoulder clearance maintains standard plane geometry (${overTheTopMetricValue.toFixed(1)}°) during transition.</p>
+      </div>`;
+  } else {
+    critiquesHTML += `
+      <div class="diagnostic-node neg">
+        <h4>Over-The-Top Downswing Plane Shift</h4>
+        <p class="diagnostic-txt"><strong>What exactly is wrong:</strong> Upper body dominates transition, throwing lead shoulder out to ${overTheTopMetricValue.toFixed(1)}° on an outside-in track.</p>
+        <span class="diagnostic-reasoning"><strong>Why it happens:</strong> Downswing initiated with chest and shoulders rather than lower body. Shifts the club outside the line, causing heavy slices or violent pulls.</span>
+        <span class="drill-ref-tag">Recommended Fix: Shallow the Club Drill</span>
+      </div>`;
+    activeDrillKeys.add("shallowClub");
+  }
+
+  // ── Casting check ──
+  if (castingMetricValue <= 130) {
+    complimentsHTML += `
+      <div class="diagnostic-node pos">
+        <h4>Excellent Power Lag Retention</h4>
+        <p class="diagnostic-txt">Downswing lag preserved perfectly, holding ${castingMetricValue.toFixed(1)}° elbow angle into mid-delivery.</p>
+      </div>`;
+  } else {
+    critiquesHTML += `
+      <div class="diagnostic-node neg">
+        <h4>Casting / Early Wrist Release Fault</h4>
+        <p class="diagnostic-txt"><strong>What exactly is wrong:</strong> Wrists unhinging far too early, showing expanded arm extension of ${castingMetricValue.toFixed(1)}° before delivery.</p>
+        <span class="diagnostic-reasoning"><strong>Why it happens:</strong> Subconscious attempt to force the clubhead to the ball. Wastes swing speed early, leading to weak high shots, lack of compression, and fat hits.</span>
+        <span class="drill-ref-tag">Recommended Fix: Pause at Top Transition</span>
+      </div>`;
+    activeDrillKeys.add("pauseTop");
+  }
+
+  // ── Early extension check ──
+  if (earlyExtensionMetricValue >= 150) {
+    complimentsHTML += `
+      <div class="diagnostic-node pos">
+        <h4>Maintained Spine Angle Through Core Impact</h4>
+        <p class="diagnostic-txt">Pelvis maintains depth position, measuring a stable impact clearance of ${earlyExtensionMetricValue.toFixed(1)}°.</p>
+      </div>`;
+  } else {
+    critiquesHTML += `
+      <div class="diagnostic-node neg">
+        <h4>Early Extension / Pelvic Thrust Fault</h4>
+        <p class="diagnostic-txt"><strong>What exactly is wrong:</strong> Hips thrust forward, altering impact posture down to ${earlyExtensionMetricValue.toFixed(1)}°.</p>
+        <span class="diagnostic-reasoning"><strong>Why it happens:</strong> Hips sliding forward instead of rotating open. Forces the body to stand up early, causing blocks, thinned shots, tops, and lower back pain.</span>
+        <span class="drill-ref-tag">Recommended Fix: Squat-and-Turn Drill</span>
+      </div>`;
+    activeDrillKeys.add("squatTurn");
+  }
+
+  // ── Head lift check ──
+  if (headLiftMetricValue <= 0.05) {
+    complimentsHTML += `
+      <div class="diagnostic-node pos">
+        <h4>Locked Head Vector Through Ball Contact</h4>
+        <p class="diagnostic-txt">Head position remained perfectly locked, shifting less than ${headLiftMetricValue.toFixed(3)} units vertical through the hitting zone.</p>
+      </div>`;
+  } else {
+    critiquesHTML += `
+      <div class="diagnostic-node neg">
+        <h4>Lifting Head or Eyes Early</h4>
+        <p class="diagnostic-txt"><strong>What exactly is wrong:</strong> Head vector snapped upward by ${headLiftMetricValue.toFixed(3)} points before club contact.</p>
+        <span class="diagnostic-reasoning"><strong>Why it happens:</strong> Looking up to see where the ball goes before striking it. Pulls the spine out of angle, causing topped balls or misses.</span>
+        <span class="drill-ref-tag">Recommended Fix: Balanced Finish Hold</span>
+      </div>`;
+    activeDrillKeys.add("balancedFinish");
+  }
+
+  // ── Assemble report ──
+  let completeHTML = "";
+  completeHTML += `
+    <div class="section-block">
+      <div class="section-block-title">Your Swing Strengths</div>
+      ${complimentsHTML || '<div class="placeholder" style="padding:10px 0;">No optimized positional baselines registered. Address and pivot metrics require adjustment.</div>'}
+    </div>`;
+  completeHTML += `
+    <div class="section-block">
+      <div class="section-block-title">Identified Mechanical Flaws</div>
+      ${critiquesHTML || '<div class="diagnostic-node pos"><h4>Perfect Telemetry Matrix Match</h4><p class="diagnostic-txt">Motion data matches elite tour parameters across every checkpoint. No mechanical faults detected.</p></div>'}
+    </div>`;
+
+  if (activeDrillKeys.size > 0) {
+    const drillDictionary = {
+      postureRod:     { title:"Posture Rod Drill",             desc:"Hold a golf club vertically against your nose, chin, and belly button. Bend forward from your hips keeping all three contact points touching. <em>Fixes: Establishes proper forward spine tilt, eliminates early extension at address.</em>" },
+      handshake:      { title:"Handshake Grip Drill",          desc:"Extend your lead hand as if shaking hands, then place it on the handle. Add trail hand normally. <em>Fixes: Neutralizes an overly strong grip and squares the face naturally.</em>" },
+      quarterGrip:    { title:"Quarter Grip Drill",            desc:"Place a coin on the back thumb pad of your lead hand glove. Grip the club and make slow swings keeping the coin locked. <em>Fixes: Eliminates loose palm-gripping and stops push-slices.</em>" },
+      onePiece:       { title:"One-Piece Takeaway Drill",      desc:"Lay an alignment stick on the target line. Pull the club back so the head stays low and tracks over the stick for the first two feet. <em>Fixes: Connects arms to core turn, stops early picking up of the club.</em>" },
+      wallTurn:       { title:"Wall Turn Pivot Fix",           desc:"Stand with trailing hip two inches from a wall. Rotate back so your hip rolls along the wall rather than sliding into it. <em>Fixes: Eliminates hip sway and centers the rotation pivot.</em>" },
+      thumbTop:       { title:"Left Thumb Top-of-Swing Drill", desc:"Take a backswing and pause at the top. Check that your lead thumb points directly beneath the shaft, supporting its weight. <em>Fixes: Prevents wrist collapse, keeps swing wide and controlled.</em>" },
+      shallowClub:    { title:"Shallow the Club Drill",        desc:"Start the downswing by feeling your trail elbow drop toward your pants pocket before your chest opens. <em>Fixes: Drops club onto inside-out path, eliminates over-the-top slices.</em>" },
+      pauseTop:       { title:"Pause at Top Transition Fix",   desc:"Make full swings but pause for one count at the top. Begin the downswing using only your hips shifting targetward. <em>Fixes: Resets downswing sequence, eliminates casting and early release.</em>" },
+      squatTurn:      { title:"Squat-and-Turn Drill",          desc:"In slow downswing movements, feel your knees stay flexed and rear end pushed back through impact. Do not stand up until after the club passes the ball. <em>Fixes: Eliminates early extension, keeps body in athletic posture.</em>" },
+      balancedFinish: { title:"Balanced Finish Hold",          desc:"Hit shots and hold your finish for three full seconds with chest facing target and trail foot on its toe. <em>Fixes: Prevents early head lift, improves overall swing sequence.</em>" }
+    };
+
+    completeHTML += `
+      <div class="section-block">
+        <div class="section-block-title">Your Personalized Drill Assignments</div>
+        <p style="font-size:12px;color:#a3b8cc;margin-bottom:12px;">Drills matched specifically to the mechanical errors identified above:</p>
+        <div class="prescription-vault">`;
+    activeDrillKeys.forEach(key => {
+      if (drillDictionary[key]) {
+        completeHTML += `
+          <div class="vault-item">
+            <div class="vault-title">${drillDictionary[key].title}</div>
+            <div class="vault-desc">${drillDictionary[key].desc}</div>
+          </div>`;
+      }
+    });
+    completeHTML += `</div></div>`;
+  }
+
+  critiqueDashboard.innerHTML = completeHTML;
+}
+
+// Kick off MediaPipe on page load
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", initMediaPipe);
+} else {
+  initMediaPipe();
+}
+</script>
+</body>
+</html>
+Check my code for me and fix any errors
